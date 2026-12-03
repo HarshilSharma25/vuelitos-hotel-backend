@@ -48,6 +48,8 @@ export const hotelCardSchema = z.object({
 export const catalogSearchResponseSchema = z.object({
   items: z.array(hotelCardSchema),
   exchange: exchangeSchema,
+  /** Hotels per canonical meal plan (room_only, breakfast…), ignoring the meal-plan filter. */
+  meal_plan_counts: z.record(z.string(), z.number()).optional(),
 });
 
 export const methodTotalSchema = z.object({

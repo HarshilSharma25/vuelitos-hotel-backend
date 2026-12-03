@@ -48,4 +48,12 @@ describe('calculateUndatedDesde', () => {
     expect(result.availability).toBe('ok');
     expect(result.price.base).toBe(100);
   });
+
+  it('applies a meal-plan filter id to rates stored as codes', () => {
+    const coded = { ...season, rates: [{ ...season.rates[0], mealPlan: 'BB' }] };
+    const desde = (plan: string) =>
+      calculateUndatedDesde([{ id: 'suite', maxOccupancy: 2 }], [coded], ['BB'], [plan], 1, 1, 'USD', false, fx);
+    expect(desde('breakfast').availability).toBe('ok');
+    expect(desde('all_inclusive').availability).toBe('no_rate');
+  });
 });

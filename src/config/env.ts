@@ -86,6 +86,8 @@ const envSchema = z.object({
   PAYMENT_WINDOW_HOURS: z.coerce.number().default(48),
   GROUP_MIN_ROOMS: z.coerce.number().default(5),
   GROUP_MIN_GUESTS: z.coerce.number().default(12),
+  /** Vuelitos WhatsApp line for group quotes, digits only (same line as the website contact settings). */
+  VUELITOS_WHATSAPP_NUMBER: z.string().default('584244572660'),
   FLIGHT_INTERNAL_URL: z.string().default('http://127.0.0.1:8081'),
   INTERNAL_SERVICE_SECRET: z.string().default('vuelitos-internal-secret-key-32chars-minimum-prod!'),
   CARD_RETURN_URL_BASE: z

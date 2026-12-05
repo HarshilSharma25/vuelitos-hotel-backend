@@ -18,7 +18,13 @@ import {
   guestNetRate,
 } from '../pricing/index.js';
 import { roomMaxOccupancyMap, toRateInput } from '../pricing/rate-input.js';
-import { hotelMatchesMealPlans, hotelMatchesStayType, parseMealPlanFilters } from './stay-filters.js';
+import {
+  canonicalMealPlan,
+  hotelMatchesMealPlans,
+  hotelMatchesStayType,
+  mealPlanSelected,
+  parseMealPlanFilters,
+} from './stay-filters.js';
 import { getCaracasWallDate } from '../../lib/caracas-time.js';
 import {
   InvalidStayWindowError,
@@ -113,7 +119,7 @@ export function calculateUndatedDesde(
   hotelRooms: { id: string; maxOccupancy: number }[],
   pureSeasons: SeasonInput[],
   mealPlans: string[],
-  filterMealPlan: string | undefined,
+  filterMealPlan: string | string[] | undefined,
   roomsQuoted: number,
   totalGuests: number,
   baseCurrency: any,
@@ -122,6 +128,8 @@ export function calculateUndatedDesde(
 ): { price: any; availability: 'ok' | 'no_rate' } {
   const split = splitGuests(totalGuests, roomsQuoted);
   const biggestInRoom = Math.max(...split, 1);
+  // Rates store codes (BB, MAP, AI) while filters send ids (breakfast…): compare canonical ids.
+  const selectedPlans = parseMealPlanFilters(undefined, filterMealPlan);
   let bestUsdt = Infinity;
   let bestBase = Infinity;
   let bestMoney: any = null;
@@ -130,7 +138,7 @@ export function calculateUndatedDesde(
     if (room.maxOccupancy < biggestInRoom) continue;
 
     for (const mp of mealPlans) {
-      if (filterMealPlan && mp !== filterMealPlan) continue;
+      if (!mealPlanSelected(mp, selectedPlans)) continue;
 
       let roomTotalRat = new Rational(0n, 1n);
       let canPriceAll = true;
@@ -342,6 +350,7 @@ export class CatalogService {
     const petsRequired = isPetsAllowedFilter(params.pets_allowed);
 
     const items: any[] = [];
+    const mealPlanCounts: Record<string, number> = {};
 
     for (const h of hotels) {
       if (h.rooms.length === 0) continue;
@@ -370,9 +379,12 @@ export class CatalogService {
       const mealPlans = Array.from(mealPlansSet);
       const selectedMealPlans = parseMealPlanFilters(params.meal_plan, params.meal_plans);
 
-      if (!hotelMatchesMealPlans(mealPlans, selectedMealPlans)) {
-        continue;
-      }
+      // Facet counts ignore the meal-plan filter itself, so the filter can list every plan on offer.
+      const countPlans = (plans: Iterable<string>) => {
+        for (const plan of new Set(Array.from(plans, canonicalMealPlan))) {
+          if (plan) mealPlanCounts[plan] = (mealPlanCounts[plan] ?? 0) + 1;
+        }
+      };
 
       const firstImage = h.images[0];
       const fallbackImageUrl = firstImage ? publicFileUrl(firstImage.key) : null;
@@ -403,13 +415,13 @@ export class CatalogService {
         let bestUsdt = Infinity;
         let bestAvailability: any = 'no_rate';
         let minNightsReq: number | undefined;
+        const planBestUsdt = new Map<string, number>();
 
         for (const room of h.rooms) {
           const biggestRoomGuests = Math.max(...split);
           if (room.maxOccupancy < biggestRoomGuests) continue;
 
           for (const mp of mealPlans) {
-            if (params.meal_plan && mp !== params.meal_plan) continue;
 
             const roomSelections = split.map((guestsInRoom) => ({
               roomTypeId: room.id,
@@ -432,6 +444,12 @@ export class CatalogService {
             });
 
             if (priced.priced) {
+              const plan = canonicalMealPlan(mp);
+              planBestUsdt.set(plan, Math.min(planBestUsdt.get(plan) ?? Infinity, priced.total.usdt));
+            }
+            if (!mealPlanSelected(mp, selectedMealPlans)) continue;
+
+            if (priced.priced) {
               bestAvailability = 'ok';
               if (priced.total.usdt < bestUsdt) {
                 bestUsdt = priced.total.usdt;
@@ -447,6 +465,12 @@ export class CatalogService {
             }
           }
         }
+
+        countPlans(
+          Array.from(planBestUsdt)
+            .filter(([, usdt]) => !params.max_price || usdt <= params.max_price)
+            .map(([plan]) => plan)
+        );
 
         if (bestAvailability !== 'ok') {
           continue;
@@ -487,13 +511,18 @@ export class CatalogService {
           h.rooms,
           pureSeasons,
           mealPlans,
-          params.meal_plan,
+          selectedMealPlans,
           roomsQuoted,
           totalGuests,
           h.baseCurrency as any,
           h.isSoloDivisas,
           fx
         );
+
+        countPlans(mealPlans);
+        if (!hotelMatchesMealPlans(mealPlans, selectedMealPlans)) {
+          continue;
+        }
 
         if (params.max_price && undatedRes.price && undatedRes.price.usdt > params.max_price) {
           continue;
@@ -569,6 +598,7 @@ export class CatalogService {
       data: {
         items: paginatedItems,
         exchange: fx,
+        meal_plan_counts: mealPlanCounts,
       },
       meta: {
         next_cursor: nextCursor,
@@ -623,7 +653,7 @@ export class CatalogService {
     const isGroup = rooms >= env.GROUP_MIN_ROOMS || totalGuests >= env.GROUP_MIN_GUESTS;
     const groupRequest = isGroup
       ? {
-          whatsapp_url: `https://wa.me/584120000000?text=${encodeURIComponent(`Hola, solicito cotizacion grupal para ${hotel.name}: ${rooms} habitaciones, ${totalGuests} personas`)}`,
+          whatsapp_url: `https://wa.me/${env.VUELITOS_WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hola, solicito cotizacion grupal para ${hotel.name}: ${rooms} habitaciones, ${totalGuests} personas`)}`,
           email: 'reservas@vuelitos.com',
         }
       : null;
@@ -927,7 +957,7 @@ export class CatalogService {
         priced: false as const,
         reason: 'group_request' as const,
         group_request: {
-          whatsapp_url: `https://wa.me/584120000000?text=${encodeURIComponent(`Cotizacion grupal ${hotel.name}`)}`,
+          whatsapp_url: `https://wa.me/${env.VUELITOS_WHATSAPP_NUMBER}?text=${encodeURIComponent(`Cotizacion grupal ${hotel.name}`)}`,
           email: 'reservas@vuelitos.com',
         },
       };

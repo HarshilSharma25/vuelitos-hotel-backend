@@ -1,15 +1,20 @@
 const MEAL_PLAN_ALIASES: Record<string, string> = {
   room_only: 'room_only',
   ro: 'room_only',
+  ep: 'room_only', // European plan
   solo_alojamiento: 'room_only',
   breakfast: 'breakfast',
   bb: 'breakfast',
+  cp: 'breakfast', // Continental plan
   desayuno: 'breakfast',
   half_board: 'half_board',
   hb: 'half_board',
+  map: 'half_board', // Modified American plan
   media_pension: 'half_board',
   full_board: 'full_board',
   fb: 'full_board',
+  ap: 'full_board', // American plan
+  fullboard: 'full_board',
   pension_completa: 'full_board',
   all_inclusive: 'all_inclusive',
   ai: 'all_inclusive',
@@ -20,6 +25,11 @@ export function canonicalMealPlan(raw?: string | null): string {
   if (!raw) return '';
   const key = raw.trim().toLowerCase().replace(/\s+/g, '_');
   return MEAL_PLAN_ALIASES[key] ?? key;
+}
+
+/** True when no plan is selected, or `rawPlan` is one of the selected canonical plans. */
+export function mealPlanSelected(rawPlan: string, selected: string[]): boolean {
+  return selected.length === 0 || selected.includes(canonicalMealPlan(rawPlan));
 }
 
 export function parseMealPlanFilters(
